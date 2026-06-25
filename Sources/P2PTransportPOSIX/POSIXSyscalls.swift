@@ -30,6 +30,20 @@ func systemBind(_ fd: Int32, _ addr: UnsafePointer<sockaddr>, _ len: socklen_t) 
     bind(fd, addr, len)
 }
 
+/// `setsockopt(2)`. The option value is passed as a raw pointer + length so the
+/// same wrapper serves `Int32` flags (`SO_REUSEADDR`, `IP_MULTICAST_TTL`) and
+/// the `ip_mreq` / `ipv6_mreq` membership structs.
+@inline(__always)
+func systemSetsockopt(
+    _ fd: Int32,
+    _ level: Int32,
+    _ option: Int32,
+    _ value: UnsafeRawPointer?,
+    _ length: socklen_t
+) -> Int32 {
+    setsockopt(fd, level, option, value, length)
+}
+
 /// `sendto(2)`.
 @inline(__always)
 func systemSendto(

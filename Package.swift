@@ -11,7 +11,15 @@ import PackageDescription
 // P2PCoreTransport dependency is also compiled Embedded:
 //   P2P_TRANSPORT_EMBEDDED=1 P2P_CORE_EMBEDDED=1 \
 //     swiftly run +6.3.1 swift build --target P2PTransportPOSIX -c release
+//
+// `P2P_CORE_EMBEDDED` ALSO activates Embedded here: a downstream package that
+// composes this transport into an Embedded module graph (swift-mDNS's Embedded
+// multicast transport) sets only `P2P_CORE_EMBEDDED=1`, and an Embedded graph
+// cannot import a non-Embedded module — so this target must build Embedded under
+// either flag. The host build (neither flag set) is unaffected: Embedded stays
+// off, the NIO adapter and tests build normally.
 let embeddedEnabled = Context.environment["P2P_TRANSPORT_EMBEDDED"] == "1"
+    || Context.environment["P2P_CORE_EMBEDDED"] == "1"
 
 // Lifetimes is enabled in BOTH modes because the protocol surface passes
 // Span<UInt8> in/out (P2PCoreTransport enables it; matched here).

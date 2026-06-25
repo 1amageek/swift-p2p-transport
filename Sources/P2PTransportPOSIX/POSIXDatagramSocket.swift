@@ -65,17 +65,45 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     /// - Throws: `.ioFailure` on any syscall failure, `.invalidEndpoint` if the
     ///   address family cannot be created.
     func bind(to endpoint: SocketEndpoint) throws(TransportError) {
+        try bind(to: endpoint, reuseForMulticast: false)
+    }
+
+    /// Binds the socket, optionally enabling the address/port reuse that lets
+    /// multiple multicast listeners coexist on the same `(group, port)`.
+    ///
+    /// When `reuseForMulticast` is true, both `SO_REUSEADDR` and `SO_REUSEPORT`
+    /// are set before `bind` so several processes/sockets on the same host can
+    /// bind the fixed mDNS port (5353) at once. The setsockopt failures here are
+    /// surfaced as `.ioFailure` (no silent fallback): if reuse cannot be enabled,
+    /// a second listener would fail its bind anyway, so the caller must know.
+    ///
+    /// - Throws: `.ioFailure` on any syscall failure, `.invalidEndpoint` if the
+    ///   address family cannot be created.
+    func bind(to endpoint: SocketEndpoint, reuseForMulticast: Bool) throws(TransportError) {
         let family = SocketAddressCodec.family(of: endpoint)
         let fd = socket(family, datagramSocketType, 0)
         guard fd >= 0 else { throw .ioFailure }
 
         // SO_REUSEADDR so a quickly-recreated transport on a fixed port does not
-        // hit a TIME_WAIT-style refusal. Failure is non-fatal but surfaced: a
-        // socket option that cannot be set is logged via the throw path only if
-        // it would actually break binding, so here we treat it as best-effort
-        // and proceed (the bind below is the real gate).
+        // hit a TIME_WAIT-style refusal. For a unicast bind this is best-effort
+        // (the bind below is the real gate); for a multicast listener it is
+        // mandatory, so the multicast path also sets SO_REUSEPORT and treats a
+        // failure of either as fatal.
         var one: Int32 = 1
-        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        if reuseForMulticast {
+            let reuseAddr = systemSetsockopt(
+                fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size)
+            )
+            guard reuseAddr == 0 else { _ = closeFD(fd); throw .ioFailure }
+            let reusePort = systemSetsockopt(
+                fd, SOL_SOCKET, SO_REUSEPORT, &one, socklen_t(MemoryLayout<Int32>.size)
+            )
+            guard reusePort == 0 else { _ = closeFD(fd); throw .ioFailure }
+        } else {
+            _ = systemSetsockopt(
+                fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size)
+            )
+        }
 
         // Build a self-pipe used to wake a blocked poll() on close().
         var pipeFDs: (Int32, Int32) = (-1, -1)
@@ -156,6 +184,117 @@ final class POSIXDatagramSocket: @unchecked Sendable {
             throw isClosed ? .closed : .ioFailure
         }
         guard sent == count else { throw .ioFailure }   // datagrams are atomic
+    }
+
+    // MARK: - Multicast
+
+    /// Joins the multicast group `group` so this socket receives datagrams sent
+    /// to it. IPv4 uses `IP_ADD_MEMBERSHIP` with `ip_mreq`; IPv6 uses
+    /// `IPV6_JOIN_GROUP` with `ipv6_mreq`. The interface is left as the default
+    /// (`INADDR_ANY` / interface index 0) so the kernel selects the route.
+    ///
+    /// The `group` endpoint carries only the multicast address; its port is
+    /// ignored (membership is per-address, the bind owns the port).
+    ///
+    /// - Throws: `.closed` if the socket is closed, `.invalidEndpoint` if the
+    ///   address is not a multicast group the join can be built for,
+    ///   `.ioFailure` on a setsockopt failure (no silent fallback).
+    func joinGroup(_ group: SocketEndpoint) throws(TransportError) {
+        try setMembership(group, join: true)
+    }
+
+    /// Leaves the multicast group `group`. IPv4 uses `IP_DROP_MEMBERSHIP`, IPv6
+    /// uses `IPV6_LEAVE_GROUP`. Mirrors ``joinGroup(_:)``.
+    ///
+    /// - Throws: `.closed` if the socket is closed, `.ioFailure` on failure.
+    func leaveGroup(_ group: SocketEndpoint) throws(TransportError) {
+        try setMembership(group, join: false)
+    }
+
+    /// Adds or drops membership in `group` depending on `join`.
+    private func setMembership(_ group: SocketEndpoint, join: Bool) throws(TransportError) {
+        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        guard fd >= 0 else { throw .closed }
+
+        switch group.address {
+        case let .v4(a, b, c, d):
+            var mreq = ip_mreq()
+            let packed = (UInt32(a) << 24) | (UInt32(b) << 16) | (UInt32(c) << 8) | UInt32(d)
+            mreq.imr_multiaddr.s_addr = packed.bigEndian
+            mreq.imr_interface.s_addr = INADDR_ANY   // default interface
+            let option = join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP
+            let result = withUnsafePointer(to: &mreq) { ptr in
+                systemSetsockopt(
+                    fd, IPPROTO_IP, option, ptr, socklen_t(MemoryLayout<ip_mreq>.size)
+                )
+            }
+            guard result == 0 else { throw .ioFailure }
+
+        case let .v6(octets):
+            var mreq6 = ipv6_mreq()
+            withUnsafeMutableBytes(of: &mreq6.ipv6mr_multiaddr) { dst in
+                dst[0]  = octets.b0;  dst[1]  = octets.b1;  dst[2]  = octets.b2;  dst[3]  = octets.b3
+                dst[4]  = octets.b4;  dst[5]  = octets.b5;  dst[6]  = octets.b6;  dst[7]  = octets.b7
+                dst[8]  = octets.b8;  dst[9]  = octets.b9;  dst[10] = octets.b10; dst[11] = octets.b11
+                dst[12] = octets.b12; dst[13] = octets.b13; dst[14] = octets.b14; dst[15] = octets.b15
+            }
+            mreq6.ipv6mr_interface = 0   // default interface
+            let option = join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP
+            let result = withUnsafePointer(to: &mreq6) { ptr in
+                systemSetsockopt(
+                    fd, IPPROTO_IPV6, option, ptr, socklen_t(MemoryLayout<ipv6_mreq>.size)
+                )
+            }
+            guard result == 0 else { throw .ioFailure }
+        }
+    }
+
+    /// Sets the multicast send TTL (IPv4 `IP_MULTICAST_TTL`) / hop limit (IPv6
+    /// `IPV6_MULTICAST_HOPS`) for `family`. mDNS uses 255 (RFC 6762 §11).
+    ///
+    /// - Throws: `.closed` if closed, `.ioFailure` on a setsockopt failure.
+    func setMulticastTimeToLive(_ ttl: UInt8, family: Int32) throws(TransportError) {
+        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        guard fd >= 0 else { throw .closed }
+
+        // Both options take an Int32 value on Darwin/Glibc/Musl.
+        var value = Int32(ttl)
+        let (level, option) = (family == AF_INET6)
+            ? (IPPROTO_IPV6, IPV6_MULTICAST_HOPS)
+            : (IPPROTO_IP, IP_MULTICAST_TTL)
+        let result = systemSetsockopt(
+            fd, level, option, &value, socklen_t(MemoryLayout<Int32>.size)
+        )
+        guard result == 0 else { throw .ioFailure }
+    }
+
+    /// Enables or disables multicast loopback (IPv4 `IP_MULTICAST_LOOP` / IPv6
+    /// `IPV6_MULTICAST_LOOP`) for `family`. Loopback ON lets same-host responders
+    /// and browsers observe each other.
+    ///
+    /// - Throws: `.closed` if closed, `.ioFailure` on a setsockopt failure.
+    func setMulticastLoopback(_ enabled: Bool, family: Int32) throws(TransportError) {
+        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        guard fd >= 0 else { throw .closed }
+
+        if family == AF_INET6 {
+            // IPv6 loopback flag is a 4-byte int on every supported platform.
+            var value: Int32 = enabled ? 1 : 0
+            let result = systemSetsockopt(
+                fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, &value,
+                socklen_t(MemoryLayout<Int32>.size)
+            )
+            guard result == 0 else { throw .ioFailure }
+        } else {
+            // IPv4 IP_MULTICAST_LOOP takes a single byte on Darwin/BSD and an int
+            // on Linux; a 1-byte value is accepted by both, so use a UInt8.
+            var value: UInt8 = enabled ? 1 : 0
+            let result = systemSetsockopt(
+                fd, IPPROTO_IP, IP_MULTICAST_LOOP, &value,
+                socklen_t(MemoryLayout<UInt8>.size)
+            )
+            guard result == 0 else { throw .ioFailure }
+        }
     }
 
     /// Blocks until one datagram arrives, the socket is closed, or an error
