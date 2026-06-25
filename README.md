@@ -3,12 +3,20 @@
 Concrete datagram transports for the `DatagramTransport` seam defined in
 [`swift-p2p-core`](../swift-p2p-core). Provides an Embedded-clean raw-socket
 implementation and a host-only SwiftNIO adapter, plus the platform
-`AsyncTimer` implementations the stack runs on.
+`AsyncTimer` implementations the stack runs on. Bytes cross the seam as the
+stack's `[UInt8]` / `Span<UInt8>` currency.
 
-## Status
+> **Release status.** Not yet published (no git remote or tag). Consumed via local `path:` reference pending the first release (M8).
 
-This package has no git remote and no released tag yet (first release is
-gated behind milestone M8). Until then, depend on it via a local path:
+## Requirements
+
+- Swift 6.2+ (tools version `6.2`)
+- macOS 26+ / iOS 26+
+
+## Installation
+
+This package has no released tag yet (first release is gated behind milestone
+M8). Depend on it via a local path:
 
 ```swift
 .package(path: "../swift-p2p-transport")
@@ -26,7 +34,9 @@ No version or URL is published; do not pin a tag that does not exist.
 Both concrete transports are `public final class … @unchecked Sendable` and
 conform to `DatagramTransport`.
 
-## The DatagramTransport seam
+## Architecture
+
+### The DatagramTransport seam
 
 `DatagramTransport` is defined in `swift-p2p-core` (`P2PCoreTransport`), so
 the protocol does not depend on NIO — this package inverts the dependency:
@@ -36,7 +46,7 @@ implementation is the Embedded path; the NIO implementation
 `NIOUDPTransport` and bridges `SocketEndpoint` ↔ NIO `SocketAddress` via
 `NIOSocketEndpointBridge`.
 
-## POSIX transport
+### POSIX transport
 
 `POSIXDatagramTransport` is built on raw sockets with no Foundation, so it
 compiles under Embedded Swift. Its socket (`POSIXDatagramSocket`) uses a
@@ -52,7 +62,7 @@ self-pipe wakeup so a clean shutdown does not leak a blocked thread:
   is gone and no receive loop can still be polling them. Descriptors are
   never reused while the transport is live.
 
-## AsyncTimer implementations
+### AsyncTimer implementations
 
 `AsyncTimer` is the time seam from `swift-p2p-core`. This package ships two
 implementations plus a platform default:
@@ -75,7 +85,7 @@ public typealias DefaultAsyncTimer = HostAsyncTimer
 Reach it via `AsyncTimer.platformDefault`. `HostAsyncTimer` is excluded from
 the Embedded build.
 
-## Dependencies
+### Dependencies
 
 | Dependency | Reference |
 |---|---|
@@ -103,7 +113,13 @@ P2P_TRANSPORT_EMBEDDED=1 P2P_CORE_EMBEDDED=1 \
   swift build --target P2PTransportPOSIX -c release
 ```
 
-## Requirements
+## Testing
 
-- Swift 6.2+ (tools version `6.2`)
-- macOS 26+ / iOS 26+
+Host builds run the POSIX, NIO, and cross-implementation parity suites with
+the default toolchain (`P2PTransportPOSIXTests`, `P2PTransportNIOTests`,
+`TransportParityTests`). The parity suite asserts the two transports behave
+identically across the shared `DatagramTransport` seam.
+
+```bash
+swift test
+```
