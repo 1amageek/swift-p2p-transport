@@ -1,0 +1,109 @@
+# swift-p2p-transport
+
+Concrete datagram transports for the `DatagramTransport` seam defined in
+[`swift-p2p-core`](../swift-p2p-core). Provides an Embedded-clean raw-socket
+implementation and a host-only SwiftNIO adapter, plus the platform
+`AsyncTimer` implementations the stack runs on.
+
+## Status
+
+This package has no git remote and no released tag yet (first release is
+gated behind milestone M8). Until then, depend on it via a local path:
+
+```swift
+.package(path: "../swift-p2p-transport")
+```
+
+No version or URL is published; do not pin a tag that does not exist.
+
+## Products
+
+| Product | Concrete type | Notes |
+|---|---|---|
+| `P2PTransportPOSIX` | `POSIXDatagramTransport` | Embedded-clean raw-socket UDP; also ships the `AsyncTimer` impls |
+| `P2PTransportNIO` | `NIODatagramTransport` | Host-only adapter wrapping `NIOUDPTransport` from swift-nio-udp |
+
+Both concrete transports are `public final class … @unchecked Sendable` and
+conform to `DatagramTransport`.
+
+## The DatagramTransport seam
+
+`DatagramTransport` is defined in `swift-p2p-core` (`P2PCoreTransport`), so
+the protocol does not depend on NIO — this package inverts the dependency:
+NIO is adapted *to* the core seam rather than leaking into it. The POSIX
+implementation is the Embedded path; the NIO implementation
+(`NIODatagramTransport`) is a host adapter that wraps swift-nio-udp's
+`NIOUDPTransport` and bridges `SocketEndpoint` ↔ NIO `SocketAddress` via
+`NIOSocketEndpointBridge`.
+
+## POSIX transport
+
+`POSIXDatagramTransport` is built on raw sockets with no Foundation, so it
+compiles under Embedded Swift. Its socket (`POSIXDatagramSocket`) uses a
+self-pipe wakeup so a clean shutdown does not leak a blocked thread:
+
+- The receive loop blocks in `poll(2)` over `{ socket fd, wakeup-read fd }`.
+- `close()` is idempotent (guarded by a `closed` flag): it sets the flag and
+  writes one byte to the wakeup pipe, which makes the in-flight `poll`
+  return immediately so the inbound `AsyncSequence` terminates without a
+  parked task or a hung `for await`.
+- File descriptors are *not* closed in `close()` (to avoid racing an
+  in-flight `poll`); they are released in `deinit`, once the last reference
+  is gone and no receive loop can still be polling them. Descriptors are
+  never reused while the transport is live.
+
+## AsyncTimer implementations
+
+`AsyncTimer` is the time seam from `swift-p2p-core`. This package ships two
+implementations plus a platform default:
+
+| Type | Platform | Mechanism |
+|---|---|---|
+| `POSIXAsyncTimer` | Embedded-clean | `clock_gettime(CLOCK_MONOTONIC)` + sliced `nanosleep` on a detached thread |
+| `HostAsyncTimer` | Host-only | `ContinuousClock` + `Task.sleep(until:clock:)` |
+
+`DefaultAsyncTimer` selects between them:
+
+```swift
+#if hasFeature(Embedded)
+public typealias DefaultAsyncTimer = POSIXAsyncTimer
+#else
+public typealias DefaultAsyncTimer = HostAsyncTimer
+#endif
+```
+
+Reach it via `AsyncTimer.platformDefault`. `HostAsyncTimer` is excluded from
+the Embedded build.
+
+## Dependencies
+
+| Dependency | Reference |
+|---|---|
+| `swift-p2p-core` | local path `../swift-p2p-core` |
+| `swift-nio-udp` | local path `../swift-nio-udp` |
+
+The swift-nio-udp dependency is a local path during development; for release
+it switches to the published `1.1.2` tag (per milestone M8). `P2PTransportNIO`
+consumes its `NIOUDPTransport` product; `P2PTransportPOSIX` does not depend
+on NIO.
+
+## Embedded build
+
+Only `P2PTransportPOSIX` is Embedded-capable; it is gated on the
+`P2P_TRANSPORT_EMBEDDED` environment variable (the `Lifetimes` feature is
+always on for the Span surface). `P2PTransportNIO` and all tests are
+host-only.
+
+```bash
+# Host build (default)
+swift build
+
+# Embedded build of the POSIX transport
+P2P_TRANSPORT_EMBEDDED=1 P2P_CORE_EMBEDDED=1 \
+  swift build --target P2PTransportPOSIX -c release
+```
+
+## Requirements
+
+- Swift 6.2+ (tools version `6.2`)
+- macOS 26+ / iOS 26+
