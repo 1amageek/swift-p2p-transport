@@ -42,10 +42,8 @@ let package = Package(
         .library(name: "P2PTransportNIO",   targets: ["P2PTransportNIO"]),
     ],
     dependencies: [
-        .package(path: "../swift-p2p-core"),
-        // Host adapter wraps the released swift-nio-udp NIOUDPTransport. Local
-        // path during development; switch to the released 1.1.2 tag for release.
-        .package(path: "../swift-nio-udp"),
+        .package(url: "https://github.com/1amageek/swift-p2p-core.git", from: "0.1.0"),
+        .package(url: "https://github.com/1amageek/swift-nio-udp.git", from: "1.1.2"),
     ],
     targets: [
         // ---- Embedded-clean POSIX transport: raw sockets, no Foundation/NIO/`any` ----
