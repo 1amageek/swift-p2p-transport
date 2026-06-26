@@ -43,7 +43,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/1amageek/swift-p2p-core.git", from: "0.1.0"),
-        .package(url: "https://github.com/1amageek/swift-nio-udp.git", from: "1.1.2"),
+        .package(url: "https://github.com/1amageek/swift-nio-udp.git", from: "1.1.3"),
     ],
     targets: [
         // ---- Embedded-clean POSIX transport: raw sockets, no Foundation/NIO/`any` ----

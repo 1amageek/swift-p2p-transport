@@ -1,5 +1,5 @@
 {
-  "originHash" : "2507811fafc545912f3c5f51798affdc0ef212b6ad15099b2c2193307320d2d7",
+  "originHash" : "d16f223580a458175720a2437a69dbef5a22a4b5e39f6ae3b79a0e7cd6715994",
   "pins" : [
     {
       "identity" : "swift-atomics",
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/1amageek/swift-nio-udp.git",
       "state" : {
-        "revision" : "77b7a79fa492af445898c41ce6ddcfcfd1e93fe9",
-        "version" : "1.1.2"
+        "revision" : "8836ebcab91f3e945159e6706a2cb3eae79bdf4b",
+        "version" : "1.1.3"
       }
     },
     {
