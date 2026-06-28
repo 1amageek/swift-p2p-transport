@@ -6,7 +6,7 @@ implementation and a host-only SwiftNIO adapter, plus the platform
 `AsyncTimer` implementations the stack runs on. Bytes cross the seam as the
 stack's `[UInt8]` / `Span<UInt8>` currency.
 
-> **Release status.** Not yet published (no git remote or tag). Consumed via local `path:` reference pending the first release (M8).
+> **Release status.** Current release: `0.2.0`.
 
 ## Requirements
 
@@ -16,14 +16,11 @@ stack's `[UInt8]` / `Span<UInt8>` currency.
 
 ## Installation
 
-This package has no released tag yet (first release is gated behind milestone
-M8). Depend on it via a local path:
+Add swift-p2p-transport to your `Package.swift`:
 
 ```swift
-.package(path: "../swift-p2p-transport")
+.package(url: "https://github.com/1amageek/swift-p2p-transport.git", from: "0.2.0")
 ```
-
-No version or URL is published; do not pin a tag that does not exist.
 
 ## Products
 
@@ -72,18 +69,21 @@ available through the embedding environment.
 
 ### AsyncTimer implementations
 
-`AsyncTimer` is the time seam from `swift-p2p-core`. This package ships two
-implementations plus a platform default:
+`AsyncTimer` is the time seam from `swift-p2p-core`. This package ships the
+platform implementations plus a platform default:
 
 | Type | Platform | Mechanism |
 |---|---|---|
 | `POSIXAsyncTimer` | Embedded-clean | `clock_gettime(CLOCK_MONOTONIC)` + sliced `nanosleep` on a detached thread |
 | `HostAsyncTimer` | Host-only | `ContinuousClock` + `Task.sleep(until:clock:)` |
+| `WASIUnavailableAsyncTimer` | Embedded WASI | build-only no-op; real WASI networking must be supplied by the embedder |
 
 `DefaultAsyncTimer` selects between them:
 
 ```swift
-#if hasFeature(Embedded)
+#if hasFeature(Embedded) && canImport(WASILibc)
+public typealias DefaultAsyncTimer = WASIUnavailableAsyncTimer
+#elseif hasFeature(Embedded)
 public typealias DefaultAsyncTimer = POSIXAsyncTimer
 #else
 public typealias DefaultAsyncTimer = HostAsyncTimer
