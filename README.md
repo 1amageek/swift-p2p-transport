@@ -6,7 +6,7 @@ implementation and a host-only SwiftNIO adapter, plus the platform
 `AsyncTimer` implementations the stack runs on. Bytes cross the seam as the
 stack's `[UInt8]` / `Span<UInt8>` currency.
 
-> **Release status.** Current release: `0.2.0`.
+> **Release status.** Current release: `0.2.1`.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ stack's `[UInt8]` / `Span<UInt8>` currency.
 Add swift-p2p-transport to your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/1amageek/swift-p2p-transport.git", from: "0.2.0")
+.package(url: "https://github.com/1amageek/swift-p2p-transport.git", from: "0.2.1")
 ```
 
 ## Products
@@ -97,13 +97,11 @@ the Embedded build.
 
 | Dependency | Reference |
 |---|---|
-| `swift-p2p-core` | local path `../swift-p2p-core` |
-| `swift-nio-udp` | local path `../swift-nio-udp` |
+| `swift-p2p-core` | `from: "0.2.1"` |
+| `swift-nio-udp` | `from: "1.1.4"` |
 
-The swift-nio-udp dependency is a local path during development; for release
-it switches to the published `1.1.2` tag (per milestone M8). `P2PTransportNIO`
-consumes its `NIOUDPTransport` product; `P2PTransportPOSIX` does not depend
-on NIO.
+`P2PTransportNIO` consumes `NIOUDPTransport`; `P2PTransportPOSIX` does not
+depend on NIO.
 
 ## Embedded build
 

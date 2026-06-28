@@ -1,5 +1,5 @@
 {
-  "originHash" : "3b6fb7d98f6fd1d36b9df06273020c9a217c359a24912b0b34382e4884f5df6a",
+  "originHash" : "e7b9d739da97647dae4c6b0befcac4dd2e57ea78d36f1f570a75c3a2c53910c0",
   "pins" : [
     {
       "identity" : "swift-atomics",
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/1amageek/swift-nio-udp.git",
       "state" : {
-        "revision" : "8836ebcab91f3e945159e6706a2cb3eae79bdf4b",
-        "version" : "1.1.3"
+        "revision" : "34be3b34a536815d4dd04fb01a4a8291e7a759f2",
+        "version" : "1.1.4"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/1amageek/swift-p2p-core.git",
       "state" : {
-        "revision" : "e65737ac57f509dd10a1a91c658eaf50d2631e76",
-        "version" : "0.2.0"
+        "revision" : "52950d52a8c1beca3dbb0b892c2676ee1acad0c6",
+        "version" : "0.2.1"
       }
     },
     {
