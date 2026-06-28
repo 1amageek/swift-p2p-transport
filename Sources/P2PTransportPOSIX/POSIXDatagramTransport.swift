@@ -8,6 +8,8 @@
 // endpoint (including a kernel-assigned ephemeral port) is observable
 // immediately via ``localEndpoint``.
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -80,3 +82,5 @@ public final class POSIXDatagramTransport: DatagramTransport, @unchecked Sendabl
         socket.close()
     }
 }
+
+#endif

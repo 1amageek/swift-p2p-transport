@@ -12,6 +12,7 @@ stack's `[UInt8]` / `Span<UInt8>` currency.
 
 - Swift 6.2+ (tools version `6.2`)
 - macOS 26+ / iOS 26+
+- Swift 6.3.1+ with the Swift WASM SDK for `wasm32-unknown-wasip1` compile checks
 
 ## Installation
 
@@ -28,7 +29,7 @@ No version or URL is published; do not pin a tag that does not exist.
 
 | Product | Concrete type | Notes |
 |---|---|---|
-| `P2PTransportPOSIX` | `POSIXDatagramTransport` | Embedded-clean raw-socket UDP; also ships the `AsyncTimer` impls |
+| `P2PTransportPOSIX` | `POSIXDatagramTransport` | Embedded-clean raw-socket UDP; on WASI it compiles as an unavailable backend |
 | `P2PTransportNIO` | `NIODatagramTransport` | Host-only adapter wrapping `NIOUDPTransport` from swift-nio-udp |
 
 Both concrete transports are `public final class … @unchecked Sendable` and
@@ -49,7 +50,7 @@ implementation is the Embedded path; the NIO implementation
 ### POSIX transport
 
 `POSIXDatagramTransport` is built on raw sockets with no Foundation, so it
-compiles under Embedded Swift. Its socket (`POSIXDatagramSocket`) uses a
+compiles under Embedded Swift on POSIX-like targets. Its socket (`POSIXDatagramSocket`) uses a
 self-pipe wakeup so a clean shutdown does not leak a blocked thread:
 
 - The receive loop blocks in `poll(2)` over `{ socket fd, wakeup-read fd }`.
@@ -61,6 +62,13 @@ self-pipe wakeup so a clean shutdown does not leak a blocked thread:
   in-flight `poll`); they are released in `deinit`, once the last reference
   is gone and no receive loop can still be polling them. Descriptors are
   never reused while the transport is live.
+
+WASI/WASM is different from POSIX: the SDK does not expose the raw socket,
+pipe, poll, pthread, or multicast APIs this backend owns. The `P2PTransportPOSIX`
+product therefore still compiles for WASI, but the concrete POSIX transport
+fails construction and send/join operations with `TransportError.unsupportedPlatform`.
+Higher layers must use a host-provided transport when real WASM networking is
+available through the embedding environment.
 
 ### AsyncTimer implementations
 
@@ -122,4 +130,10 @@ identically across the shared `DatagramTransport` seam.
 
 ```bash
 swift test
+```
+
+Compile the WASM regression gate with:
+
+```bash
+./scripts/verify-wasm.sh
 ```

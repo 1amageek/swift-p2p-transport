@@ -10,6 +10,8 @@
 // is how the inbound `AsyncSequence` terminates without a leaked task or a hung
 // `for await` (no thread is left parked in a blocking `recvfrom`).
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -407,3 +409,5 @@ final class POSIXDatagramSocket: @unchecked Sendable {
         if wakeWrite >= 0 { _ = closeFD(wakeWrite) }
     }
 }
+
+#endif

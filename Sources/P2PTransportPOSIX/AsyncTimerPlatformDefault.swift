@@ -3,8 +3,9 @@
 // file that decides which timer the facade/driver gets by default; the `#if`
 // lives here (and in `HostAsyncTimer.swift`'s guard), never in driver logic.
 //
-//   host  (default):     DefaultAsyncTimer = HostAsyncTimer   (ContinuousClock)
-//   Embedded (-c rel):   DefaultAsyncTimer = POSIXAsyncTimer  (clock_gettime)
+//   host  (default):     DefaultAsyncTimer = HostAsyncTimer          (ContinuousClock)
+//   Embedded POSIX:      DefaultAsyncTimer = POSIXAsyncTimer         (clock_gettime)
+//   Embedded WASI:       DefaultAsyncTimer = WASIUnavailableAsyncTimer
 //
 // A driver takes a concrete `T: AsyncTimer` (no `any`); the facade constructs
 // `AsyncTimer.platformDefault` and passes it down. Tests inject a fake timer,
@@ -12,7 +13,11 @@
 
 import P2PCoreCrypto
 
-#if hasFeature(Embedded)
+#if hasFeature(Embedded) && canImport(WASILibc)
+/// The default concrete `AsyncTimer` for Embedded WASI. POSIX clocks are not
+/// available there, and the POSIX transport itself is an unavailable backend.
+public typealias DefaultAsyncTimer = WASIUnavailableAsyncTimer
+#elseif hasFeature(Embedded)
 /// The default concrete `AsyncTimer` for this build: the Embedded/POSIX timer.
 public typealias DefaultAsyncTimer = POSIXAsyncTimer
 #else

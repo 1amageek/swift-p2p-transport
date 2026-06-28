@@ -7,6 +7,8 @@
 // first, then delivers it the moment the resumer attaches. Embedded-clean: only
 // `POSIXLock`; no Foundation, no `any` in the public surface.
 
+#if !canImport(WASILibc)
+
 /// Bridges a task cancellation signal to a (possibly not-yet-attached)
 /// ``SleepResumer``.
 ///
@@ -39,3 +41,5 @@ final class SleepControl: @unchecked Sendable {
         target?.cancel()
     }
 }
+
+#endif

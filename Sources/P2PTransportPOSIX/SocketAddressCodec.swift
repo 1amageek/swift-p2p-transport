@@ -5,6 +5,8 @@
 // no `any`. All ports cross the boundary in network byte order; the public
 // `SocketEndpoint.port` stays in host byte order.
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -116,3 +118,5 @@ enum SocketAddressCodec {
         endpoint.address.isIPv4 ? AF_INET : AF_INET6
     }
 }
+
+#endif

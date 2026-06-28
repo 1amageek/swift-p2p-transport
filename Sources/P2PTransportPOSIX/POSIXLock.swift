@@ -6,6 +6,8 @@
 // `close()` path and the receive loop. Embedded-clean: no Foundation, no
 // Synchronization-module dependency, no `any`.
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -50,3 +52,5 @@ final class POSIXLock: @unchecked Sendable {
         return try body()
     }
 }
+
+#endif

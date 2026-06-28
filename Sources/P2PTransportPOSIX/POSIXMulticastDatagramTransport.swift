@@ -10,6 +10,8 @@
 // address directly is rejected on some platforms and prevents reuse. The caller
 // passes the family and the fixed port (5353 for mDNS).
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -107,3 +109,5 @@ public final class POSIXMulticastDatagramTransport: MulticastDatagramTransport, 
         socket.close()
     }
 }
+
+#endif

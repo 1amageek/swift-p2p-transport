@@ -16,6 +16,8 @@
 // slice instead of after the full deadline. The flag is guarded by `POSIXLock`
 // (memory-only critical section, no `await` held).
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -161,3 +163,5 @@ final class SleepResumer: @unchecked Sendable {
         continuation.resume(returning: cancelled)
     }
 }
+
+#endif

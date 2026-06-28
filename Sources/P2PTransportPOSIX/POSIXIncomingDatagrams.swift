@@ -11,6 +11,8 @@
 // is nothing to leak; `next()` simply returns `nil` once the socket is closed,
 // ending every `for await` loop deterministically.
 
+#if !canImport(WASILibc)
+
 import _Concurrency   // REQUIRED under Embedded for AsyncSequence/AsyncIterator/Task (probe P10)
 import P2PCoreTransport
 
@@ -68,3 +70,5 @@ public struct POSIXIncomingDatagrams: AsyncSequence {
         }
     }
 }
+
+#endif

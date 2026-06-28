@@ -1,5 +1,5 @@
 {
-  "originHash" : "d16f223580a458175720a2437a69dbef5a22a4b5e39f6ae3b79a0e7cd6715994",
+  "originHash" : "bf5cf116814b60c15005f476d196928ae981137e5fcb220431e83a1542f06d1c",
   "pins" : [
     {
       "identity" : "swift-atomics",
@@ -35,15 +35,6 @@
       "state" : {
         "revision" : "8836ebcab91f3e945159e6706a2cb3eae79bdf4b",
         "version" : "1.1.3"
-      }
-    },
-    {
-      "identity" : "swift-p2p-core",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/1amageek/swift-p2p-core.git",
-      "state" : {
-        "revision" : "a13d353fad1430c829da85b979a7c1f66110b526",
-        "version" : "0.1.0"
       }
     },
     {

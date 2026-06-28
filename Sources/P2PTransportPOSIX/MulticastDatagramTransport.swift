@@ -30,6 +30,8 @@ public protocol MulticastDatagramTransport: DatagramTransport {
     ///   - ``TransportError/closed`` if the transport is closed.
     ///   - ``TransportError/invalidEndpoint`` if `group` is not a joinable
     ///     multicast address.
+    ///   - ``TransportError/unsupportedPlatform(_:)`` if multicast sockets are
+    ///     not available on this platform.
     ///   - ``TransportError/ioFailure`` on a backend/syscall failure.
     func joinGroup(_ group: SocketEndpoint) async throws(TransportError)
 
@@ -37,6 +39,8 @@ public protocol MulticastDatagramTransport: DatagramTransport {
     ///
     /// - Throws:
     ///   - ``TransportError/closed`` if the transport is closed.
+    ///   - ``TransportError/unsupportedPlatform(_:)`` if multicast sockets are
+    ///     not available on this platform.
     ///   - ``TransportError/ioFailure`` on a backend/syscall failure.
     func leaveGroup(_ group: SocketEndpoint) async throws(TransportError)
 
@@ -52,6 +56,8 @@ public protocol MulticastDatagramTransport: DatagramTransport {
     ///     `AF_INET6`).
     /// - Throws:
     ///   - ``TransportError/closed`` if the transport is closed.
+    ///   - ``TransportError/unsupportedPlatform(_:)`` if multicast sockets are
+    ///     not available on this platform.
     ///   - ``TransportError/ioFailure`` on a backend/syscall failure.
     func configureMulticast(
         ttl: UInt8,

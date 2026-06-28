@@ -13,6 +13,8 @@
 // (see `AsyncTimer`'s documentation); this type is the compile gate + a working
 // host fallback, NOT a claim about the embedder's scheduler.
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -102,3 +104,5 @@ public struct POSIXAsyncTimer: AsyncTimer {
         return seconds &* 1_000_000_000 &+ nanos
     }
 }
+
+#endif

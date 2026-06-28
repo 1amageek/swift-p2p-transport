@@ -5,6 +5,8 @@
 // few contexts and have slightly different constant types per platform; these
 // shims pin the spellings. Embedded-clean: only the platform C library.
 
+#if !canImport(WASILibc)
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -98,3 +100,5 @@ var currentErrno: Int32 {
     return 0
     #endif
 }
+
+#endif
