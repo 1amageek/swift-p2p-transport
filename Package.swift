@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 // REQUIRED: platforms .v26 needs PackageDescription 6.2 (Span availability on host;
 // the protocol surface passes Span<UInt8> in/out via P2PCoreTransport).
 import PackageDescription
@@ -10,7 +10,7 @@ import PackageDescription
 // The Embedded compile gate is run with BOTH toggles set so the transitive
 // P2PCoreTransport dependency is also compiled Embedded:
 //   P2P_TRANSPORT_EMBEDDED=1 P2P_CORE_EMBEDDED=1 \
-//     swiftly run +6.3.1 swift build --target P2PTransportPOSIX -c release
+//     swift build --target P2PTransportPOSIX -c release
 //
 // `P2P_CORE_EMBEDDED` ALSO activates Embedded here: a downstream package that
 // composes this transport into an Embedded module graph (swift-mDNS's Embedded
@@ -42,7 +42,8 @@ let package = Package(
         .library(name: "P2PTransportNIO",   targets: ["P2PTransportNIO"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/1amageek/swift-p2p-core.git", from: "0.2.1"),
+        .package(name: "swift-p2p-core", url: "https://github.com/1amageek/swift-p2p-core.git", branch: "main"),
+        .package(name: "swift-ssl", url: "https://github.com/1amageek/swift-ssl.git", branch: "main"),
         .package(url: "https://github.com/1amageek/swift-nio-udp.git", from: "1.1.4"),
     ],
     targets: [
@@ -51,10 +52,10 @@ let package = Package(
             name: "P2PTransportPOSIX",
             dependencies: [
                 .product(name: "P2PCoreTransport", package: "swift-p2p-core"),
-                .product(name: "P2PCoreBytes",     package: "swift-p2p-core"),
+                .product(name: "P2PCoreBytes",     package: "swift-ssl"),
                 // AsyncTimer (the time+sleep seam) refines MonotonicClock, both
                 // declared in P2PCoreCrypto; the POSIX/host timer impls conform it.
-                .product(name: "P2PCoreCrypto",    package: "swift-p2p-core"),
+                .product(name: "P2PCoreCrypto",    package: "swift-ssl"),
             ],
             swiftSettings: embeddedSettings
         ),
@@ -63,7 +64,7 @@ let package = Package(
             name: "P2PTransportNIO",
             dependencies: [
                 .product(name: "P2PCoreTransport", package: "swift-p2p-core"),
-                .product(name: "P2PCoreBytes",     package: "swift-p2p-core"),
+                .product(name: "P2PCoreBytes",     package: "swift-ssl"),
                 .product(name: "NIOUDPTransport",  package: "swift-nio-udp"),
             ]
         ),
