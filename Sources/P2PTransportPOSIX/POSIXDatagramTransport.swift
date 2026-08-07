@@ -25,9 +25,7 @@ import P2PCoreTransport
 ///
 /// Bind to a fixed port by passing a non-zero `port`, or request an ephemeral
 /// port with port `0` and read the assignment back from ``localEndpoint``.
-public final class POSIXDatagramTransport: DatagramTransport, @unchecked Sendable {
-    // @unchecked Sendable: all mutable kernel state lives in `socket`, which is
-    // itself internally synchronized; this type holds only immutable references.
+public final class POSIXDatagramTransport: DatagramTransport, Sendable {
 
     public typealias Incoming = POSIXIncomingDatagrams
 

@@ -22,9 +22,7 @@ public enum NIODatagramTransportError: Error {
 ///
 /// Construct with ``make(bindingTo:maximumDatagramSize:)``, which binds and
 /// starts the channel (the core protocol has no throwing async initializer).
-public final class NIODatagramTransport: DatagramTransport, @unchecked Sendable {
-    // @unchecked Sendable: `NIOUDPTransport` is itself Sendable and internally
-    // synchronized; this wrapper holds only immutable references.
+public final class NIODatagramTransport: DatagramTransport, Sendable {
 
     public typealias Incoming = NIOIncomingDatagrams
 
@@ -99,13 +97,28 @@ public final class NIODatagramTransport: DatagramTransport, @unchecked Sendable 
             throw .invalidEndpoint
         }
 
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(payload.count)
-        for index in 0..<payload.count {
-            bytes.append(payload[index])
+        // Unsafe boundary invariants:
+        // - The async NIO send requires an owning buffer, so exactly one copy
+        //   occurs at this ownership boundary.
+        // - ByteBuffer reserves at least `payload.count` writable bytes before
+        //   either base address is unwrapped.
+        // - A nonempty Span contains `payload.count` initialized UInt8 values;
+        //   UInt8 has stride and alignment one.
+        // - The source Span remains borrowed only inside the synchronous
+        //   closure, its pointer does not escape, and the buffers do not alias.
+        var buffer = ByteBufferAllocator().buffer(capacity: payload.count)
+        _ = buffer.writeWithUnsafeMutableBytes(
+            minimumWritableBytes: payload.count
+        ) { destination in
+            guard payload.count > 0 else { return 0 }
+            payload.bytes.withUnsafeBytes { source in
+                destination.baseAddress!.copyMemory(
+                    from: source.baseAddress!,
+                    byteCount: source.count
+                )
+            }
+            return payload.count
         }
-        var buffer = ByteBufferAllocator().buffer(capacity: bytes.count)
-        buffer.writeBytes(bytes)
 
         do {
             try await transport.send(buffer, to: address)

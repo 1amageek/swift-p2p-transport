@@ -13,8 +13,8 @@
 //
 // Cancellation: the helper thread sleeps in short slices and re-checks a shared
 // `cancelled` flag between slices, so `cancel()` unblocks the wait within one
-// slice instead of after the full deadline. The flag is guarded by `POSIXLock`
-// (memory-only critical section, no `await` held).
+// slice instead of after the full deadline. The flag is guarded by the same
+// `Synchronization.Mutex` on Native and Embedded targets (no `await` held).
 
 #if !canImport(WASILibc)
 
@@ -27,6 +27,7 @@ import Musl
 #endif
 
 import _Concurrency
+import Synchronization
 
 /// Parks a `Never`-failure continuation until a relative deadline elapses or the
 /// resumer is cancelled, using a sliced detached `nanosleep` thread.
@@ -34,19 +35,13 @@ import _Concurrency
 /// A class (not a struct) because it must outlive the `start` call: the spawned
 /// thread owns it via an unmanaged reference until the wait completes and the
 /// continuation is resumed, at which point the reference is released.
-final class SleepResumer: @unchecked Sendable {
-    // @unchecked Sendable: `continuation`/`deadlineNanos` are immutable after
-    // `start`; `cancelled` and `resumed` are mutated only under `lock`. The
-    // continuation is resumed exactly once (the `resumed` flag enforces it).
+final class SleepResumer: Sendable {
 
     /// Per-slice cap so cancellation is observed within ~5 ms.
     private static let sliceNanos: UInt64 = 5_000_000
 
-    private let lock = POSIXLock()
     private let continuation: CheckedContinuation<Bool, Never>
-    private var deadlineNanos: UInt64 = 0
-    private var cancelled = false
-    private var resumed = false
+    private let state = Mutex(SleepResumerState())
 
     init(continuation: CheckedContinuation<Bool, Never>) {
         self.continuation = continuation
@@ -58,7 +53,7 @@ final class SleepResumer: @unchecked Sendable {
     /// hangs — an explicit, reported degradation path (the caller re-checks
     /// `Task.isCancelled` after resuming).
     func start(deadlineNanos: UInt64) {
-        self.deadlineNanos = deadlineNanos
+        state.withLock { $0.deadlineNanos = deadlineNanos }
 
         let unmanaged = Unmanaged.passRetained(self)
 
@@ -105,7 +100,7 @@ final class SleepResumer: @unchecked Sendable {
     /// Requests prompt termination of an in-flight wait. The helper thread
     /// observes the flag within one slice and resumes with `cancelled == true`.
     func cancel() {
-        lock.withLock { cancelled = true }
+        state.withLock { $0.cancelled = true }
     }
 
     /// The thread entry point: reconstruct the owning reference and run the wait.
@@ -118,16 +113,19 @@ final class SleepResumer: @unchecked Sendable {
     /// Sleeps in slices until the deadline passes or cancellation is observed.
     private func waitLoop() {
         while true {
-            if lock.withLock({ cancelled }) {
+            let snapshot: (cancelled: Bool, deadlineNanos: UInt64) = state.withLock {
+                ($0.cancelled, $0.deadlineNanos)
+            }
+            if snapshot.cancelled {
                 resumeOnce(cancelled: true)
                 return
             }
             let now = POSIXAsyncTimer.nowNanos()
-            if now >= deadlineNanos {
+            if now >= snapshot.deadlineNanos {
                 resumeOnce(cancelled: false)
                 return
             }
-            let remaining = deadlineNanos - now
+            let remaining = snapshot.deadlineNanos - now
             let slice = remaining < Self.sliceNanos ? remaining : Self.sliceNanos
             sleepSlice(slice)
         }
@@ -154,14 +152,20 @@ final class SleepResumer: @unchecked Sendable {
 
     /// Resumes the continuation exactly once.
     private func resumeOnce(cancelled: Bool) {
-        let shouldResume: Bool = lock.withLock {
-            if resumed { return false }
-            resumed = true
+        let shouldResume: Bool = state.withLock {
+            if $0.resumed { return false }
+            $0.resumed = true
             return true
         }
         guard shouldResume else { return }
         continuation.resume(returning: cancelled)
     }
+}
+
+private struct SleepResumerState: Sendable {
+    var deadlineNanos: UInt64 = 0
+    var cancelled = false
+    var resumed = false
 }
 
 #endif

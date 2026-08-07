@@ -21,6 +21,7 @@ import Musl
 #endif
 
 import P2PCoreTransport
+import Synchronization
 
 /// The result of one receive attempt.
 enum ReceiveOutcome {
@@ -39,25 +40,16 @@ enum ReceiveOutcome {
 
 /// A raw POSIX UDP socket with a self-pipe wakeup. Reference type because it owns
 /// kernel file descriptors that must be released exactly once on `close()`.
-final class POSIXDatagramSocket: @unchecked Sendable {
-    // @unchecked Sendable: the only mutable state is `closed` plus the fds, all
-    // mutated under `lock`. Reads of the immutable fds after bind are safe; the
-    // close path is serialized and idempotent.
-
-    private let lock = POSIXLock()
-
-    /// The UDP socket fd. Set once by `bind`, never reassigned; -1 means closed.
-    private var socketFD: Int32 = -1
-    /// Self-pipe read end watched by `poll` alongside the socket.
-    private var wakeupReadFD: Int32 = -1
-    /// Self-pipe write end; one byte written here unblocks an in-flight `poll`.
-    private var wakeupWriteFD: Int32 = -1
-    /// Set true by `close()`; checked by the receive loop to finish.
-    private var closed = false
+final class POSIXDatagramSocket: Sendable {
+    // `state` is the sole mutable socket state and every read or mutation uses
+    // this same Mutex on Native and Embedded targets. Syscalls and blocking
+    // poll operations occur outside the critical section.
+    private let state: Mutex<SocketState>
     /// The maximum payload a single receive can deliver.
     private let receiveBufferSize: Int
 
     init(receiveBufferSize: Int) {
+        state = Mutex(SocketState())
         self.receiveBufferSize = receiveBufferSize
     }
 
@@ -132,17 +124,19 @@ final class POSIXDatagramSocket: @unchecked Sendable {
             throw .ioFailure
         }
 
-        lock.withLock {
-            socketFD = fd
-            wakeupReadFD = pipeFDs.0
-            wakeupWriteFD = pipeFDs.1
+        state.withLock { socketState in
+            socketState.socketFD = fd
+            socketState.wakeupReadFD = pipeFDs.0
+            socketState.wakeupWriteFD = pipeFDs.1
         }
     }
 
     /// The actual local endpoint the socket is bound to (resolves ephemeral
     /// ports). Returns `nil` if the socket is closed or the address is unknown.
     func localEndpoint() -> SocketEndpoint? {
-        let fd: Int32 = lock.withLock { closed ? -1 : socketFD }
+        let fd: Int32 = state.withLock {
+            $0.closed ? -1 : $0.socketFD
+        }
         guard fd >= 0 else { return nil }
         var storage = sockaddr_storage()
         var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
@@ -160,21 +154,27 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     /// - Throws: `.closed` if the socket is closed, `.ioFailure` on a partial or
     ///   failed send (no silent truncation: a short write is reported).
     func send(_ payload: Span<UInt8>, to endpoint: SocketEndpoint) throws(TransportError) {
-        let fd: Int32 = lock.withLock {
-            (closed || socketFD < 0) ? -1 : socketFD
+        let fd: Int32 = state.withLock {
+            ($0.closed || $0.socketFD < 0) ? -1 : $0.socketFD
         }
         guard fd >= 0 else { throw .closed }
 
         var address = SocketAddressCodec.encode(endpoint)
-        // Copy the borrowed span into an owned buffer; the C call must not hold a
-        // pointer past the borrow, and a UDP payload copy is negligible.
-        let bytes = spanToArray(payload)
-        let count = bytes.count
-
-        let sent: Int = bytes.withUnsafeBytes { raw -> Int in
-            withUnsafePointer(to: &address.storage) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                    systemSendto(fd, raw.baseAddress, count, sa, address.length)
+        // Unsafe boundary invariants:
+        // - `payload` owns or borrows at least `payload.count` initialized bytes.
+        // - RawSpan keeps that storage alive for this synchronous `sendto` call.
+        // - The pointer does not escape and sendto does not retain it.
+        // - A nil base address is valid only for the zero-byte datagram case.
+        let sent: Int = payload.bytes.withUnsafeBytes { raw -> Int in
+            withUnsafePointer(to: &address.storage) { storagePointer in
+                storagePointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+                    systemSendto(
+                        fd,
+                        raw.baseAddress,
+                        raw.count,
+                        socketAddress,
+                        address.length
+                    )
                 }
             }
         }
@@ -182,10 +182,10 @@ final class POSIXDatagramSocket: @unchecked Sendable {
         guard sent >= 0 else {
             // A closed fd surfaces as an error after close(); report it as such
             // rather than a generic I/O failure if we are already closed.
-            let isClosed = lock.withLock { closed }
+            let isClosed = state.withLock { $0.closed }
             throw isClosed ? .closed : .ioFailure
         }
-        guard sent == count else { throw .ioFailure }   // datagrams are atomic
+        guard sent == payload.count else { throw .ioFailure }   // datagrams are atomic
     }
 
     // MARK: - Multicast
@@ -215,7 +215,9 @@ final class POSIXDatagramSocket: @unchecked Sendable {
 
     /// Adds or drops membership in `group` depending on `join`.
     private func setMembership(_ group: SocketEndpoint, join: Bool) throws(TransportError) {
-        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        let fd: Int32 = state.withLock {
+            ($0.closed || $0.socketFD < 0) ? -1 : $0.socketFD
+        }
         guard fd >= 0 else { throw .closed }
 
         switch group.address {
@@ -256,7 +258,9 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     ///
     /// - Throws: `.closed` if closed, `.ioFailure` on a setsockopt failure.
     func setMulticastTimeToLive(_ ttl: UInt8, family: Int32) throws(TransportError) {
-        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        let fd: Int32 = state.withLock {
+            ($0.closed || $0.socketFD < 0) ? -1 : $0.socketFD
+        }
         guard fd >= 0 else { throw .closed }
 
         // Both options take an Int32 value on Darwin/Glibc/Musl.
@@ -276,7 +280,9 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     ///
     /// - Throws: `.closed` if closed, `.ioFailure` on a setsockopt failure.
     func setMulticastLoopback(_ enabled: Bool, family: Int32) throws(TransportError) {
-        let fd: Int32 = lock.withLock { (closed || socketFD < 0) ? -1 : socketFD }
+        let fd: Int32 = state.withLock {
+            ($0.closed || $0.socketFD < 0) ? -1 : $0.socketFD
+        }
         guard fd >= 0 else { throw .closed }
 
         if family == AF_INET6 {
@@ -303,8 +309,8 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     /// occurs. Never parks forever: `close()` wakes the inner `poll`.
     func receiveOne() -> ReceiveOutcome {
         while true {
-            let (sockFD, wakeFD, isClosed): (Int32, Int32, Bool) = lock.withLock {
-                (socketFD, wakeupReadFD, closed)
+            let (sockFD, wakeFD, isClosed): (Int32, Int32, Bool) = state.withLock {
+                ($0.socketFD, $0.wakeupReadFD, $0.closed)
             }
             if isClosed || sockFD < 0 { return .closed }
 
@@ -324,7 +330,7 @@ final class POSIXDatagramSocket: @unchecked Sendable {
             }
             // Socket error/hup → treat as closed (fd torn down concurrently).
             if (fds[0].revents & Int16(POLLNVAL | POLLERR | POLLHUP)) != 0 {
-                let stillClosed = lock.withLock { closed }
+                let stillClosed = state.withLock { $0.closed }
                 if stillClosed { return .closed }
             }
             guard (fds[0].revents & Int16(POLLIN)) != 0 else { continue }
@@ -352,7 +358,7 @@ final class POSIXDatagramSocket: @unchecked Sendable {
             if err == EINTR || err == EAGAIN || err == EWOULDBLOCK {
                 return .retry
             }
-            let isClosed = lock.withLock { closed }
+            let isClosed = state.withLock { $0.closed }
             return isClosed ? .closed : .ioFailure
         }
 
@@ -381,10 +387,10 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     /// returns `.closed`. The descriptors are released exactly once in `deinit`,
     /// by which point no reference — and therefore no in-flight `poll` — remains.
     func close() {
-        let (wakeWrite, alreadyClosed): (Int32, Bool) = lock.withLock {
-            let was = closed
-            closed = true
-            return (wakeupWriteFD, was)
+        let (wakeWrite, alreadyClosed): (Int32, Bool) = state.withLock {
+            let wasClosed = $0.closed
+            $0.closed = true
+            return ($0.wakeupWriteFD, wasClosed)
         }
         guard !alreadyClosed else { return }
         // Write one byte to the self-pipe; it stays buffered (the read end is
@@ -401,13 +407,24 @@ final class POSIXDatagramSocket: @unchecked Sendable {
     deinit {
         // Safe to release the descriptors now: deinit runs only when the last
         // reference is gone, so no receive loop can still be polling these fds.
-        let (sockFD, wakeRead, wakeWrite): (Int32, Int32, Int32) = lock.withLock {
-            (socketFD, wakeupReadFD, wakeupWriteFD)
+        let (sockFD, wakeRead, wakeWrite): (Int32, Int32, Int32) = state.withLock {
+            ($0.socketFD, $0.wakeupReadFD, $0.wakeupWriteFD)
         }
         if sockFD >= 0 { _ = closeFD(sockFD) }
         if wakeRead >= 0 { _ = closeFD(wakeRead) }
         if wakeWrite >= 0 { _ = closeFD(wakeWrite) }
     }
+}
+
+private struct SocketState: Sendable {
+    /// The UDP socket fd. Set once by `bind`; -1 means unbound.
+    var socketFD: Int32 = -1
+    /// Self-pipe read end watched by `poll` alongside the socket.
+    var wakeupReadFD: Int32 = -1
+    /// Self-pipe write end used to unblock an in-flight `poll`.
+    var wakeupWriteFD: Int32 = -1
+    /// Set by `close()` and observed by send and receive paths.
+    var closed = false
 }
 
 #endif

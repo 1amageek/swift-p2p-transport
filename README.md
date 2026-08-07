@@ -6,20 +6,20 @@ implementation and a host-only SwiftNIO adapter, plus the platform
 `AsyncTimer` implementations the stack runs on. Bytes cross the seam as the
 stack's `[UInt8]` / `Span<UInt8>` currency.
 
-> **Release status.** Current release: `0.2.1`.
+> **Release status.** Current release: `0.2.2`.
 
 ## Requirements
 
-- Swift 6.2+ (tools version `6.2`)
+- Swift 6.4 development snapshot `swift-6.4.x-DEVELOPMENT-SNAPSHOT-2026-07-23-a`
 - macOS 26+ / iOS 26+
-- Swift 6.3.1+ with the Swift WASM SDK for `wasm32-unknown-wasip1` compile checks
+- Matching normal and Embedded WASM SDKs from the same snapshot
 
 ## Installation
 
 Add swift-p2p-transport to your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/1amageek/swift-p2p-transport.git", from: "0.2.1")
+.package(url: "https://github.com/1amageek/swift-p2p-transport.git", from: "0.2.2")
 ```
 
 ## Products
@@ -29,7 +29,7 @@ Add swift-p2p-transport to your `Package.swift`:
 | `P2PTransportPOSIX` | `POSIXDatagramTransport` | Embedded-clean raw-socket UDP; on WASI it compiles as an unavailable backend |
 | `P2PTransportNIO` | `NIODatagramTransport` | Host-only adapter wrapping `NIOUDPTransport` from swift-nio-udp |
 
-Both concrete transports are `public final class … @unchecked Sendable` and
+Both concrete transports are `public final class … Sendable` and
 conform to `DatagramTransport`.
 
 ## Architecture
@@ -76,13 +76,13 @@ platform implementations plus a platform default:
 |---|---|---|
 | `POSIXAsyncTimer` | Embedded-clean | `clock_gettime(CLOCK_MONOTONIC)` + sliced `nanosleep` on a detached thread |
 | `HostAsyncTimer` | Host-only | `ContinuousClock` + `Task.sleep(until:clock:)` |
-| `WASIUnavailableAsyncTimer` | Embedded WASI | build-only no-op; real WASI networking must be supplied by the embedder |
+| `WASIAsyncTimer` | Embedded WASI | WASI monotonic clock + bounded `poll_oneoff` waits |
 
 `DefaultAsyncTimer` selects between them:
 
 ```swift
 #if hasFeature(Embedded) && canImport(WASILibc)
-public typealias DefaultAsyncTimer = WASIUnavailableAsyncTimer
+public typealias DefaultAsyncTimer = WASIAsyncTimer
 #elseif hasFeature(Embedded)
 public typealias DefaultAsyncTimer = POSIXAsyncTimer
 #else
@@ -97,7 +97,8 @@ the Embedded build.
 
 | Dependency | Reference |
 |---|---|
-| `swift-p2p-core` | `from: "0.2.1"` |
+| `swift-p2p-core` | `from: "0.3.2"` |
+| `swift-ssl` | `from: "0.1.1"` |
 | `swift-nio-udp` | `from: "1.1.4"` |
 
 `P2PTransportNIO` consumes `NIOUDPTransport`; `P2PTransportPOSIX` does not
@@ -116,7 +117,10 @@ swift build
 
 # Embedded build of the POSIX transport
 P2P_TRANSPORT_EMBEDDED=1 P2P_CORE_EMBEDDED=1 \
-  swift build --target P2PTransportPOSIX -c release
+  swift build \
+    --swift-sdk swift-6.4.x-DEVELOPMENT-SNAPSHOT-2026-07-23-a_wasm-embedded \
+    --target P2PTransportPOSIX \
+    -c release
 ```
 
 ## Testing
@@ -127,7 +131,13 @@ the default toolchain (`P2PTransportPOSIXTests`, `P2PTransportNIOTests`,
 identically across the shared `DatagramTransport` seam.
 
 ```bash
-swift test
+TOOLCHAINS=org.swift.64202607231a \
+  xcodebuild test \
+    -scheme swift-p2p-transport-Package \
+    -destination 'platform=macOS' \
+    -only-testing:P2PTransportPOSIXTests \
+    -only-testing:P2PTransportNIOTests \
+    -only-testing:TransportParityTests
 ```
 
 Compile the WASM regression gate with:

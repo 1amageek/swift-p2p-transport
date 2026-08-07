@@ -5,7 +5,7 @@
 //
 //   host  (default):     DefaultAsyncTimer = HostAsyncTimer          (ContinuousClock)
 //   Embedded POSIX:      DefaultAsyncTimer = POSIXAsyncTimer         (clock_gettime)
-//   Embedded WASI:       DefaultAsyncTimer = WASIUnavailableAsyncTimer
+//   Embedded WASI:       DefaultAsyncTimer = WASIAsyncTimer          (WASI clock)
 //
 // A driver takes a concrete `T: AsyncTimer` (no `any`); the facade constructs
 // `AsyncTimer.platformDefault` and passes it down. Tests inject a fake timer,
@@ -14,9 +14,8 @@
 import P2PCoreCrypto
 
 #if hasFeature(Embedded) && canImport(WASILibc)
-/// The default concrete `AsyncTimer` for Embedded WASI. POSIX clocks are not
-/// available there, and the POSIX transport itself is an unavailable backend.
-public typealias DefaultAsyncTimer = WASIUnavailableAsyncTimer
+/// The default concrete `AsyncTimer` for Embedded WASI.
+public typealias DefaultAsyncTimer = WASIAsyncTimer
 #elseif hasFeature(Embedded)
 /// The default concrete `AsyncTimer` for this build: the Embedded/POSIX timer.
 public typealias DefaultAsyncTimer = POSIXAsyncTimer
@@ -29,9 +28,10 @@ extension AsyncTimer where Self == DefaultAsyncTimer {
     /// The platform's default `AsyncTimer`.
     ///
     /// On host this is ``HostAsyncTimer`` (`ContinuousClock` + `Task.sleep`); on
-    /// Embedded it is ``POSIXAsyncTimer`` (`clock_gettime` + the reference
-    /// `nanosleep` wait). The facade constructs this and injects it into the
-    /// generic driver, so the driver source never names a platform type.
+    /// Embedded POSIX it is ``POSIXAsyncTimer``; on Embedded WASI it is
+    /// ``WASIAsyncTimer``. Both Embedded implementations use a monotonic system
+    /// clock and bounded waits. The facade constructs this and injects it into
+    /// the generic driver.
     public static var platformDefault: DefaultAsyncTimer {
         DefaultAsyncTimer()
     }

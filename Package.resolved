@@ -1,5 +1,5 @@
 {
-  "originHash" : "9780c80ec1be9b2be7edf528c61778e6798536455e886e54e897de4dc5086256",
+  "originHash" : "2b6ec0d9d43ed9b0418653c7fa7d00ae47ac260e156090cc081d1906fb37f141",
   "pins" : [
     {
       "identity" : "swift-atomics",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/1amageek/swift-p2p-core.git",
       "state" : {
-        "branch" : "main",
-        "revision" : "360e80c42669e1d8ae624c291a4cfcd81fcf27bb"
+        "revision" : "5cc9dbbf5cccb37253da2dc3ed3a18c8da04af66",
+        "version" : "0.3.2"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/1amageek/swift-ssl.git",
       "state" : {
-        "branch" : "main",
-        "revision" : "2ebd93dbc19198409f924d1c44cce4c074f9ce41"
+        "revision" : "7ab60869a0689e2579a82c689581eae3bdfa4a68",
+        "version" : "0.1.1"
       }
     },
     {
@@ -62,6 +62,15 @@
       "state" : {
         "revision" : "7502b711c92a17741fa625d722b0ccbd595d8ed1",
         "version" : "1.7.2"
+      }
+    },
+    {
+      "identity" : "swift-tls-types",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/1amageek/swift-tls-types.git",
+      "state" : {
+        "revision" : "4d907570d4e23ed918a281cb4ef27ef77e1d8b98",
+        "version" : "0.1.0"
       }
     }
   ],

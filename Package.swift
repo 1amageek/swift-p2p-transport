@@ -42,8 +42,14 @@ let package = Package(
         .library(name: "P2PTransportNIO",   targets: ["P2PTransportNIO"]),
     ],
     dependencies: [
-        .package(name: "swift-p2p-core", url: "https://github.com/1amageek/swift-p2p-core.git", branch: "main"),
-        .package(name: "swift-ssl", url: "https://github.com/1amageek/swift-ssl.git", branch: "main"),
+        .package(
+            url: "https://github.com/1amageek/swift-p2p-core.git",
+            from: "0.3.2"
+        ),
+        .package(
+            url: "https://github.com/1amageek/swift-ssl.git",
+            from: "0.1.1"
+        ),
         .package(url: "https://github.com/1amageek/swift-nio-udp.git", from: "1.1.4"),
     ],
     targets: [

@@ -28,9 +28,7 @@ import P2PCoreTransport
 /// Bind to the wildcard address for the desired family and the mDNS port, then
 /// ``joinGroup(_:)`` the link-local group. Inbound group traffic arrives through
 /// ``incoming``; ``send(_:to:)`` with the group address sends to it.
-public final class POSIXMulticastDatagramTransport: MulticastDatagramTransport, @unchecked Sendable {
-    // @unchecked Sendable: identical rationale to POSIXDatagramTransport — all
-    // mutable kernel state lives in the internally synchronized `socket`.
+public final class POSIXMulticastDatagramTransport: MulticastDatagramTransport, Sendable {
 
     public typealias Incoming = POSIXIncomingDatagrams
 
